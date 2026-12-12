@@ -1,0 +1,28 @@
+name: Build APK
+on:
+  push:
+    paths: ['android/**', '.github/workflows/apk.yml', '*.js', '*.css', '*.html']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Build
+        run: |
+          set -o pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" > /dev/null || true
+          bash android/build.sh 2>&1 | tee build.log
+      - name: Publish result to the apk-build branch
+        if: always()
+        run: |
+          mkdir pub && cp build.log pub/ 2>/dev/null || true
+          cp android/out/forge-unsigned.apk pub/ 2>/dev/null || true
+          echo "$GITHUB_SHA" > pub/source.txt
+          cd pub && git init -q -b apk-build && git add -A
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "Build of $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" apk-build

@@ -55,7 +55,31 @@
   const clock = d => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const keepAwake = () => navigator.wakeLock?.request('screen').then(l => lock = l).catch(() => {});
 
+  function nativeSetup() {
+    show(`<div class="row"><small>Sleep Mode</small><button class="chip" data-n="close">Close</button></div>
+      <h1>When should I wake you?</h1>
+      <input type="time" id="wakeAt" value="${S.wake || '06:30'}" aria-label="Wake-up time">
+      <p>Alarm sound: <b id="songName">${S.alarmSong ? esc(S.alarmSong) : "Phone's alarm sound"}</b></p>
+      <div class="wrap"><button class="chip" data-n="nsong">Choose a song</button><button class="chip" data-n="tune">Use phone alarm sound</button></div>
+      ${N.canSilence() ? '<p>The phone goes silent until you wake. The alarm still rings.</p>' : '<button class="chip" data-n="quiet">Allow Forge to silence the phone</button>'}
+      ${N.canShowAlarm() ? '' : '<button class="chip" data-n="screen">Allow the alarm to show on the lock screen</button>'}
+      <ul><li>Turn the alarm volume up.</li><li>Plug in the charger.</li><li>You can lock the phone.</li></ul>
+      <button class="btn" data-n="start">Start Sleep Mode</button>`);
+  }
+  window.onSong = name => { S.alarmSong = name.slice(0, 60); save(); const e = document.querySelector('#songName'); if (e) e.textContent = S.alarmSong; };
+  // Picks up anything that happened on the native side while the screen was away.
+  window.onResumeApp = () => {
+    const [date, hours] = N.takeSleep().split('|');
+    if (hours) { day(date).sleep = +hours; save(); toast(`${+hours} hours in bed saved.`); }
+    const wake = N.wakeAt();
+    if (S.night && !wake) { delete S.night; save(); clearInterval(timer); el().hidden = true; }
+    else if (wake && !S.night) { S.night = { start: Date.now(), wake }; save(); }
+    if (S.night) sleeping();
+    else if (!el().hidden && document.querySelector('[data-n=start]')) nativeSetup();
+    if (!W) render();
+  };
   function setup() {
+    if (N) { N.askNotifications(); return nativeSetup(); }
     show(`<div class="row"><small>Sleep Mode</small><button class="chip" data-n="close">Close</button></div>
       <h1>When should I wake you?</h1>
       <input type="time" id="wakeAt" value="${S.wake || '06:30'}" aria-label="Wake-up time">
@@ -70,12 +94,12 @@
   function sleeping() {
     const n = S.night;
     show(`<div class="night-mid"><p class="night-clock" id="now">${clock(new Date())}</p><p>Alarm at ${clock(new Date(n.wake))}</p>
-      <p id="resume" hidden><button class="chip" data-n="resume">Tap to turn the alarm sound back on</button></p></div>
+      ${N ? '<p>You can lock the phone now.</p>' : ''}<p id="resume" hidden><button class="chip" data-n="resume">Tap to turn the alarm sound back on</button></p></div>
       <button class="chip" data-n="up">I'm up</button>`);
     clearInterval(timer);
     timer = setInterval(() => {
       const c = document.querySelector('#now'); if (c) c.textContent = clock(new Date());
-      if (Date.now() >= n.wake) ring();
+      if (!N && Date.now() >= n.wake) ring();
     }, 1000);
   }
   function ring() {
@@ -89,6 +113,7 @@
     notify('Wake up', 'Open Forge and slide to stop the alarm.');
   }
   function end(record) {
+    if (N) { N.stopSleep(); return window.onResumeApp(); }
     clearInterval(timer); audio.pause(); lock?.release?.(); lock = null;
     const n = S.night;
     if (record && n) {
@@ -106,6 +131,10 @@
     wake.setHours(h, m, 0, 0);
     if (wake <= Date.now()) wake.setDate(wake.getDate() + 1);
     S.wake = v; S.night = { start: Date.now(), wake: wake.getTime() }; save();
+    if (N) {
+      if (!N.startSleep(wake.getTime())) { delete S.night; save(); return toast('Allow alarms for Forge in phone settings, then try again.'); }
+      return sleeping();
+    }
     // Playing silence from this tap lets the alarm start by itself later.
     play(silence).catch(() => toast('Sound is blocked. Use the phone alarm.'));
     keepAwake(); sleeping();
@@ -117,7 +146,10 @@
     if (a === 'close') { audio.pause(); el().hidden = true; }
     if (a === 'start') start();
     if (a === 'hear') { if (audio.paused) play(alarmSrc()).catch(() => toast('Could not play that sound.')); else audio.pause(); }
-    if (a === 'tune') { S.alarmSong = ''; save(); audio.pause(); document.querySelector('#songName').textContent = 'Forge tune'; }
+    if (a === 'tune') { S.alarmSong = ''; save(); audio.pause(); N?.defaultSound(); document.querySelector('#songName').textContent = N ? "Phone's alarm sound" : 'Forge tune'; }
+    if (a === 'nsong') N.pickSong();
+    if (a === 'quiet') N.allowSilence();
+    if (a === 'screen') N.allowAlarmScreen();
     if (a === 'resume') { play(Date.now() >= S.night.wake ? alarmSrc() : silence); keepAwake(); document.querySelector('#resume').hidden = true; }
     if (a === 'up') end(true);
   });
@@ -132,6 +164,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.night) keepAwake(); });
 
   // Reopened during the night: put the alarm screen back.
+  if (N) return window.onResumeApp();
   loadSong().then(() => {
     if (!S.night) return;
     if (Date.now() - S.night.wake > 3 * 3600000) return end(false);

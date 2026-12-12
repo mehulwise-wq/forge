@@ -2,6 +2,7 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const KEY = 'forge.v1';
+const N = window.ForgeNative; // present only inside the Android app
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const EX = {
   squat: { name: 'Squat', how: 'Feet shoulder-width. Sit back, then stand tall.' },
@@ -27,7 +28,24 @@ function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); return { ...DEFAULTS, ...s, times: { ...DEFAULTS.times, ...(s && s.times) } }; }
   catch (e) { return structuredClone(DEFAULTS); }
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save on this device'); } }
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save on this device'); }
+  if (N) syncReminders();
+}
+// The Android app rings reminders itself, so hand it the times and what is already done.
+let syncT;
+function syncReminders() {
+  clearTimeout(syncT);
+  syncT = setTimeout(() => {
+    const d = peek(dkey()), every = [0, 1, 2, 3, 4, 5, 6];
+    const items = MEALS.map(m => ({ id: m[0], time: S.times[m[0]], days: every, title: m[1], body: 'Time to eat. Do not skip it.' }));
+    items.push({ id: 'workout', time: S.times.workout, days: S.workoutDays, title: 'Training time', body: 'Warm up first.' });
+    items.push({ id: 'bed', time: S.times.bed, days: every, title: 'Wind down', body: 'Start Sleep Mode.' });
+    for (let h = 9; h <= 19; h += 2) items.push({ id: 'water' + h, time: `${String(h).padStart(2, '0')}:00`, days: every, title: 'Water', body: 'Have a glass.' });
+    const done = items.map(i => i.id).filter(id => d.meals[id] || (id === 'workout' && d.workouts.some(w => w.complete)) || (id.startsWith('water') && d.water >= 8));
+    N.reminders(JSON.stringify({ on: S.notify, items, done }));
+  }, 300);
+}
 const dkey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const day = (k = dkey()) => (S.days[k] ||= { meals: {}, water: 0, sleep: 0, workouts: [] });
 const peek = k => S.days[k] || { meals: {}, water: 0, sleep: 0, workouts: [] };
@@ -104,10 +122,10 @@ const VIEWS = {
   settings() {
     const names = { breakfast: 'Breakfast', snack1: 'Mid-morning snack', lunch: 'Lunch', snack2: 'Evening snack', dinner: 'Dinner', workout: 'Workout', bed: 'Bedtime' };
     return `<h1>Reminders</h1>
-    <section class="card"><h2>Notifications</h2><p class="muted">These arrive while Forge is open or recently used. Water reminders come every 2 hours from 9 to 7.</p>
+    <section class="card"><h2>Notifications</h2><p class="muted">${N ? 'These arrive even when Forge is closed.' : 'These arrive while Forge is open or recently used.'} Water reminders come every 2 hours from 9 to 7.</p>
       <button class="btn ${S.notify ? 'ghost' : ''}" data-a="notify">${S.notify ? 'Turn notifications off' : 'Turn on notifications'}</button>
-      ${S.notify ? '<button class="btn ghost" data-a="test">Send a test</button>' : ''}</section>
-    <section class="card"><h2>Ring even when the app is closed</h2><p class="muted">Add meals, workouts and bedtime to your phone's calendar. Download again if you change a time.</p><button class="btn" data-a="ics">Add to calendar</button></section>
+      ${S.notify && !N ? '<button class="btn ghost" data-a="test">Send a test</button>' : ''}</section>
+    <section class="card" ${N ? 'hidden' : ''}><h2>Ring even when the app is closed</h2><p class="muted">Add meals, workouts and bedtime to your phone's calendar. Download again if you change a time.</p><button class="btn" data-a="ics">Add to calendar</button></section>
     <section class="card"><h2>Times</h2>${Object.entries(names).map(([k, n]) => `<div class="field"><label for="t_${k}">${n}</label><input type="time" id="t_${k}" data-time="${k}" value="${S.times[k]}"></div>`).join('')}</section>
     <section class="card"><h2>You</h2><div class="field"><label for="name">Name</label><input type="text" id="name" maxlength="20" value="${esc(S.name)}"></div>
       <div class="field"><span>Spoken form cues</span><button class="chip" data-a="voice" aria-pressed="${S.voice}">${S.voice ? 'On' : 'Off'}</button></div></section>`;
@@ -235,11 +253,12 @@ function animate(canvas, id) {
 /* ---------- workout runner ---------- */
 let W = null, cam = null, timer = null, wake = null;
 const sheet = html => { const r = $('#runner'); r.hidden = false; r.innerHTML = `<div>${html}</div>`; r.scrollTop = 0; };
-function closeRunner() { stopCam(); clearInterval(timer); $('#runner').hidden = true; W = null; wake?.release?.(); wake = null; render(); }
+function closeRunner() { N?.keepScreenOn(false); stopCam(); clearInterval(timer); $('#runner').hidden = true; W = null; wake?.release?.(); wake = null; render(); }
 const head = (title) => `<div class="row"><small class="muted">${title}</small><button class="chip" data-a="close">Close</button></div>`;
 
 function startWorkout() {
   W = { steps: [1, 2].flatMap(round => Object.keys(EX).map(id => ({ id, round }))), i: 0, reps: {}, complete: false, practice: false };
+  N?.keepScreenOn(true);
   navigator.wakeLock?.request('screen').then(l => wake = l).catch(() => {});
   sheet(`${head('Before you start')}<h1>Warm up, 5 minutes</h1>
     <section class="card"><p>March on the spot · Arm circles · Leg swings · Easy half-squats</p><p class="big num" id="clock">5:00</p></section>
@@ -256,6 +275,7 @@ function countdown(sec, done) {
   }, 250);
 }
 function showStep() {
+  N?.keepScreenOn(true);
   stopCam(); clearInterval(timer);
   const s = W.steps[W.i], e = EX[s.id], hold = s.id === 'plank';
   W.count = 0;
@@ -296,7 +316,9 @@ function saveWorkout(pain) {
 /* ---------- camera form check ---------- */
 let poseModel = null, lastSaid = '', lastSaidAt = 0;
 function say(text) {
-  if (!S.voice || !window.speechSynthesis) return;
+  if (!S.voice) return;
+  if (N) return N.speak(text);
+  if (!window.speechSynthesis) return;
   speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text));
 }
 const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error(src)); }; document.head.append(s); });
@@ -365,6 +387,7 @@ function stopCam() {
   if (!cam) return;
   cam.live = false; cam.stream?.getTracks().forEach(t => t.stop()); cam = null;
   window.speechSynthesis?.cancel();
+  N?.hush();
 }
 
 /* ---------- reminders ---------- */
@@ -385,7 +408,7 @@ function due() {
   return list;
 }
 function tick() {
-  if (!S.notify) return;
+  if (N || !S.notify) return;
   const now = new Date(), mins = now.getHours() * 60 + now.getMinutes(), d = day();
   d.sent ||= {};
   for (const [id, time, title, body, wanted] of due()) {
@@ -439,6 +462,7 @@ const ACT = {
   pain: v => saveWorkout(v),
   notify: async () => {
     if (S.notify) S.notify = false;
+    else if (N) { N.askNotifications(); S.notify = true; }
     else {
       if (!window.Notification) return toast('This browser has no notifications. Use Add to calendar.');
       if (await Notification.requestPermission() !== 'granted') return toast('Notifications are blocked. Use Add to calendar.');
@@ -450,6 +474,7 @@ const ACT = {
   ics: () => calendar(),
   share: async () => {
     const text = 'Forge, this week\n' + summary();
+    if (N) return N.share(text);
     try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast('Summary copied'); } }
     catch (e) { if (e.name !== 'AbortError') toast('Sharing is not available here'); }
   }
@@ -464,5 +489,6 @@ $('#themeBtn').addEventListener('click', () => {
   S.theme = dark ? 'light' : 'dark'; save(); render();
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); if (!W) render(); } });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!N && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 render(); tick(); setInterval(tick, 30000);
+if (N) syncReminders();

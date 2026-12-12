@@ -1,5 +1,5 @@
 // Keeps the app working offline after the first visit.
-const C='forge-2';
+const C='forge-3';
 const F=['./','app.css','app.js','pose-rules.js','manifest.webmanifest','icon-f-192.png','fonts/sora.woff2','fonts/manrope.woff2'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));

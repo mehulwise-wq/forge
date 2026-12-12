@@ -11,4 +11,4 @@ Open each exercise and try the camera once while online.
 Prop the phone 2 to 3 metres away with your whole body in view, in good light.
 It checks a few common mistakes only, so have an adult watch the first sessions.
 
-Pose tracking: MediaPipe Pose (Apache 2.0). Fonts: Sora and Manrope (OFL).
+Pose tracking: MediaPipe Pose (Apache 2.0). Fonts: Sora, Manrope and Great Vibes (OFL).

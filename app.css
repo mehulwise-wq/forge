@@ -39,9 +39,8 @@ main{max-width:560px;margin:auto;padding:14px 20px 110px;display:flex;flex-direc
 .stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
 .stat .num{font-size:24px;font-weight:600;display:block}
 .stat small{color:var(--muted)}
-.dots{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
-.dots button{height:38px;border-radius:10px;border:1px solid var(--line);background:none}
-.dots button[aria-pressed=true]{background:var(--ink);border-color:var(--ink)}
+.tank{display:block;width:100%;height:92px;background:#eeeeea;border:1px solid var(--line);border-radius:16px}
+.pour{flex:1;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .step{display:flex;align-items:center;gap:16px}
 .step button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:none;font-size:20px}
 .step .num{font-size:28px;min-width:74px;text-align:center}

@@ -48,7 +48,7 @@ function render() {
   if (S.theme) document.documentElement.dataset.theme = S.theme; else delete document.documentElement.dataset.theme;
   $('#tabs').innerHTML = TABS.map(([id, n]) => `<button data-a="tab" data-v="${id}" ${tab === id ? 'aria-current="page"' : ''}>${n}</button>`).join('');
   $('#view').innerHTML = VIEWS[tab]();
-  const c = $('#heroDemo'); if (c) animate(c, 'squat', true);
+  const t = $('#tank'); if (t) waterTank(t);
 }
 const check = (on, label, sub, a, v) => `<button class="check" data-a="${a}" data-v="${v}" aria-pressed="${on}"><span class="box">${on ? '✓' : ''}</span><span class="t">${label}${sub ? `<br><small class="muted">${sub}</small>` : ''}</span></button>`;
 const weekStrip = () => `<div class="week">${weekDates().map((d, i) => {
@@ -69,8 +69,11 @@ const VIEWS = {
       ${!done && train ? '<button class="btn" data-a="start">Start workout</button>' : ''}
     </section>
     ${weekStrip()}
-    <div class="stats"><div class="stat"><span class="num">${meals}/5</span><small>meals</small></div><div class="stat"><span class="num">${d.water}</span><small>glasses</small></div><div class="stat"><span class="num">${d.sleep || '–'}</span><small>hours slept</small></div></div>
-    <section class="card"><h2>Water</h2><div class="dots">${Array.from({ length: 8 }, (_, i) => `<button data-a="water" data-v="${i + 1}" aria-pressed="${i < d.water}" aria-label="${i + 1} glasses"></button>`).join('')}</div></section>
+    <div class="stats"><div class="stat"><span class="num">${meals}/5</span><small>meals</small></div><div class="stat"><span class="num" id="waterNum">${d.water}</span><small>glasses</small></div><div class="stat"><span class="num">${d.sleep || '–'}</span><small>hours slept</small></div></div>
+    <section class="card"><div class="row"><h2>Water</h2><small class="muted" id="waterText">${glasses(d.water)}</small></div>
+      <canvas class="tank" id="tank" role="img" aria-label="${glasses(d.water)} of 8"></canvas>
+      <div class="row"><button class="btn pour" id="pour">Hold to pour</button><button class="btn ghost" data-a="unwater">−1</button></div>
+      <small class="muted">Tap once for 1 glass. Hold to pour more.</small></section>
     <section class="card"><div class="row"><h2>Sleep last night</h2><small class="muted">Aim for 8 to 10 hours</small></div>
       <div class="step" style="justify-content:center"><button data-a="sleep" data-v="-0.5" aria-label="Less sleep">−</button><span class="num">${d.sleep || '–'}</span><button data-a="sleep" data-v="0.5" aria-label="More sleep">+</button></div></section>`;
   },
@@ -125,6 +128,83 @@ function summary() {
     `Pain noted: ${pain.length ? pain.join(', ') + '. Tell a parent.' : 'none'}`].join('\n');
 }
 
+/* ---------- water ---------- */
+const FULL = 8;
+const glasses = n => `${n} ${n === 1 ? 'glass' : 'glasses'}`;
+function waterTank(canvas) {
+  const x = canvas.getContext('2d'), r = devicePixelRatio || 1, btn = $('#pour'), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const W = canvas.width = Math.round(canvas.clientWidth * r), H = canvas.height = Math.round(canvas.clientHeight * r);
+  let amount = peek(dkey()).water, shown = amount, held = null, flow = 0;
+  const label = n => { $('#waterText').textContent = glasses(n); $('#waterNum').textContent = n; };
+  const draw = t => {
+    if (!canvas.isConnected) return;
+    if (held) {
+      const ms = performance.now() - held.at;
+      // The first quarter second is a tap; after that the water keeps coming.
+      if (ms > 250) { amount = Math.min(FULL, held.from + (ms - 250) / 800); label(Math.round(amount * 2) / 2); }
+    }
+    shown += (amount - shown) * (still ? 1 : 0.12);
+    flow += ((held ? 1 : 0) - flow) * 0.08;
+    const k = still ? 0 : t / 1000, level = W * shown / FULL;
+    x.clearRect(0, 0, W, H);
+    // Two layers of black water, moving in from the left with a rippling front.
+    for (const [alpha, lag, speed] of [[.7, 7, 1.7], [1, 0, 2.6]]) {
+      if (shown < .02) break;
+      const amp = (3 + 7 * flow) * r * Math.min(1, shown * 2) * (shown >= FULL - .01 ? 0 : 1);
+      x.beginPath(); x.moveTo(0, 0);
+      for (let y = 0; y <= H; y += 3) x.lineTo(level + lag * r * Math.min(1, shown) + amp * Math.sin(y / (13 * r) + k * speed * (2 + 2 * flow) + lag), y);
+      x.lineTo(0, H); x.closePath(); x.globalAlpha = alpha; x.fillStyle = '#000'; x.fill();
+    }
+    x.globalAlpha = 1;
+    // Flowing lines inside the water.
+    if (level > 20 * r) {
+      x.save(); x.beginPath(); x.rect(0, 0, level - 8 * r, H); x.clip();
+      x.strokeStyle = 'rgba(255,255,255,.22)'; x.lineWidth = 1.5 * r;
+      for (let n = 0; n < 3; n++) {
+        x.beginPath();
+        for (let px = 0; px <= level; px += 4) {
+          const y = H * (.28 + .23 * n) + Math.sin(px / (26 * r) - k * (2 + 3 * flow) + n * 2) * (4 + 3 * flow) * r;
+          px ? x.lineTo(px, y) : x.moveTo(px, y);
+        }
+        x.stroke();
+      }
+      x.fillStyle = 'rgba(255,255,255,.45)';
+      for (let n = 0; n < 7; n++) {
+        const px = ((n * 97 * r + k * (30 + 90 * flow) * r) % (level + 1)), y = H * ((n * 37 % 80) / 100 + .1);
+        x.beginPath(); x.arc(px, y, (1 + n % 3) * r, 0, 7); x.fill();
+      }
+      x.restore();
+    }
+    // Glass marks: white over water, black over the empty part.
+    for (let i = 1; i < FULL; i++) {
+      const px = W * i / FULL;
+      x.fillStyle = px < level ? 'rgba(255,255,255,.55)' : 'rgba(0,0,0,.3)';
+      x.fillRect(px, H - 12 * r, 1.5 * r, 12 * r);
+    }
+    if (!still || held) requestAnimationFrame(draw);
+  };
+  const stop = () => {
+    if (!held) return;
+    const long = performance.now() - held.at > 250;
+    // A tap adds one glass; a hold keeps what was poured, to the nearest half.
+    amount = long ? Math.round(amount * 2) / 2 : Math.min(FULL, held.from + 1);
+    held = null; day().water = amount; save(); label(amount); canvas.setAttribute('aria-label', `${glasses(amount)} of 8`);
+    btn.textContent = amount >= FULL ? 'Full for today' : 'Hold to pour';
+    if (still) requestAnimationFrame(draw);
+  };
+  const start = () => {
+    if (held || amount >= FULL) return;
+    held = { at: performance.now(), from: amount }; btn.textContent = 'Pouring…';
+    if (still) requestAnimationFrame(draw);
+  };
+  btn.addEventListener('pointerdown', e => { if (e.button) return; btn.setPointerCapture(e.pointerId); start(); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) btn.addEventListener(ev, stop);
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+  // Keyboard: Enter or Space adds one glass.
+  btn.addEventListener('click', e => { if (e.detail === 0) { start(); stop(); } });
+  requestAnimationFrame(draw);
+}
+
 /* ---------- demo figure ---------- */
 // head, shoulder, elbow, wrist, hip, knee, ankle in a 100 x 75 box
 const POSE = {
@@ -134,7 +214,7 @@ const POSE = {
   row: [[[68,23],[61,30],[62,42],[63,54],[40,44],[48,56],[44,69]], [[68,23],[61,30],[46,31],[56,42],[40,44],[48,56],[44,69]]],
   plank: [[[76,45],[68,50],[68,65],[80,65],[46,55],[34,60],[20,66]], [[76,44],[68,49],[68,65],[80,65],[46,54],[34,59],[20,66]]]
 };
-function animate(canvas, id, onHero) {
+function animate(canvas, id) {
   const x = canvas.getContext('2d'), r = devicePixelRatio || 1, still = matchMedia('(prefers-reduced-motion:reduce)').matches;
   canvas.width = canvas.clientWidth * r; canvas.height = canvas.clientHeight * r;
   const frame = t => {
@@ -330,7 +410,7 @@ function calendar() {
 /* ---------- actions ---------- */
 const ACT = {
   tab: v => { tab = v; render(); scrollTo(0, 0); },
-  water: v => { const d = day(); d.water = d.water === +v ? +v - 1 : +v; save(); render(); },
+  unwater: () => { const d = day(); d.water = Math.max(0, d.water - 1); save(); render(); },
   sleep: v => { const d = day(); d.sleep = Math.max(0, Math.min(14, (d.sleep || (v > 0 ? 7.5 : 8.5)) + +v)); save(); render(); },
   meal: v => { const d = day(); d.meals[v] = !d.meals[v]; save(); render(); },
   diet: v => { S.nonveg = v === '1'; save(); render(); },

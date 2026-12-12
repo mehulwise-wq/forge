@@ -77,3 +77,10 @@ input[type=time],input[type=text]{background:var(--soft);border:1px solid var(--
 .slide input{-webkit-appearance:none;appearance:none;width:100%;height:68px;border-radius:999px;background:#17181b;padding:0 6px;display:block}
 .slide input::-webkit-slider-thumb{-webkit-appearance:none;width:56px;height:56px;border-radius:50%;background:#e9e9e5}
 .slide input::-moz-range-thumb{width:56px;height:56px;border:0;border-radius:50%;background:#e9e9e5}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.cal button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:5px 4px 6px;background:none;border:1px solid var(--line);border-radius:10px;font-size:12px}
+.cal button.today{border-color:var(--ink);font-weight:800}
+.cal button[aria-pressed=true]{background:var(--soft);border-color:var(--ink)}
+button:disabled{opacity:.35;cursor:default}
+.cal i{display:block;width:100%;height:3px;border-radius:2px;background:var(--line);overflow:hidden}
+.cal i b{display:block;height:100%;background:var(--ink)}

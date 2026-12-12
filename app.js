@@ -88,10 +88,10 @@ const VIEWS = {
     </section>
     ${weekStrip()}
     <div class="stats"><div class="stat"><span class="num">${meals}/5</span><small>meals</small></div><div class="stat"><span class="num" id="waterNum">${d.water}</span><small>glasses</small></div><div class="stat"><span class="num">${d.sleep || '–'}</span><small>hours slept</small></div></div>
-    <section class="card"><div class="row"><h2>Water</h2><small class="muted" id="waterText">${glasses(d.water)}</small></div>
-      <canvas class="tank" id="tank" role="img" aria-label="${glasses(d.water)} of 8"></canvas>
-      <div class="row"><button class="btn pour" id="pour">Hold to pour</button><button class="btn ghost" data-a="unwater">−1</button></div>
-      <small class="muted">Tap once for 1 glass. Hold to pour more.</small></section>
+    <section class="card"><div class="row"><h2>Water</h2><small class="muted" id="waterText">${glasses(d.water)} today</small></div>
+      <canvas class="tank" id="tank" role="img" aria-label="One glass"></canvas>
+      <div class="row"><button class="btn pour" id="pour">Hold to pour</button><button class="btn ghost" data-a="unwater" ${d.last ? '' : 'disabled'} id="undo">Undo</button></div>
+      <small class="muted">The tank is 1 glass. Tap for a full glass, or hold and let go at ¼, ½ or ¾.</small></section>
     <section class="card"><div class="row"><h2>Sleep last night</h2><small class="muted">Aim for 8 to 10 hours</small></div>
       <div class="step" style="justify-content:center"><button data-a="sleep" data-v="-0.5" aria-label="Less sleep">−</button><span class="num">${d.sleep || '–'}</span><button data-a="sleep" data-v="0.5" aria-label="More sleep">+</button></div><button class="btn" data-a="sleepmode">Sleep Mode</button></section>`;
   },
@@ -116,6 +116,7 @@ const VIEWS = {
     const max = Math.max(1, ...totals);
     return `<h1>Your progress</h1>
     <section class="card"><h2>Reps per workout</h2>${ws.length ? `<div class="bars">${totals.map(t => `<i style="height:${t / max * 100}%" title="${t} reps"></i>`).join('')}</div><small class="muted">Last ${ws.length}. Latest: ${totals.at(-1)} reps.</small>` : '<p class="muted">Finish your first workout and it shows here.</p>'}</section>
+    ${calendarCard()}
     <section class="card"><h2>Best set</h2>${Object.entries(EX).map(([id, e]) => `<div class="field"><span>${e.name}</span><span class="num">${S.best[id] ? S.best[id] + (id === 'plank' ? ' s' : ' reps') : '–'}</span></div>`).join('')}</section>
     <section class="card"><h2>This week, for you and your parents</h2><pre style="white-space:pre-wrap;font:inherit" id="summary">${esc(summary())}</pre><button class="btn ghost" data-a="share">Share summary</button></section>`;
   },
@@ -147,72 +148,80 @@ function summary() {
 }
 
 /* ---------- water ---------- */
-const FULL = 8;
 const glasses = n => `${n} ${n === 1 ? 'glass' : 'glasses'}`;
+const part = n => ({ 0.25: '¼', 0.5: '½', 0.75: '¾', 1: '1' }[n] || '0');
+const FILL_MS = 3200; // time to pour one whole glass
 function waterTank(canvas) {
   const x = canvas.getContext('2d'), r = devicePixelRatio || 1, btn = $('#pour'), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
   const W = canvas.width = Math.round(canvas.clientWidth * r), H = canvas.height = Math.round(canvas.clientHeight * r);
-  let amount = peek(dkey()).water, shown = amount, held = null, flow = 0;
-  const label = n => { $('#waterText').textContent = glasses(n); $('#waterNum').textContent = n; };
+  // amount is only the glass being poured now, from 0 to 1.
+  let amount = 0, shown = 0, held = null, flow = 0, drain = 0, last = 0;
   const draw = t => {
     if (!canvas.isConnected) return;
+    const dt = Math.min(50, t - (last || t)); last = t;
     if (held) {
-      const ms = performance.now() - held.at;
+      const ms = performance.now() - held;
       // The first quarter second is a tap; after that the water keeps coming.
-      if (ms > 250) { amount = Math.min(FULL, held.from + (ms - 250) / 800); label(Math.round(amount * 2) / 2); }
+      if (ms > 250) { amount = Math.min(1, (ms - 250) / FILL_MS); btn.textContent = amount >= 1 ? 'Glass full. Let go.' : 'Pouring…'; }
     }
-    shown += (amount - shown) * (still ? 1 : 0.12);
-    flow += ((held ? 1 : 0) - flow) * 0.08;
-    const k = still ? 0 : t / 1000, level = W * shown / FULL;
+    shown += (amount - shown) * (still ? 1 : Math.min(1, dt / 280));
+    flow += ((held ? 1 : 0) - flow) * Math.min(1, dt / 500);
+    const k = still ? 0 : t / 1000, level = W * shown;
     x.clearRect(0, 0, W, H);
-    // Two layers of black water, moving in from the left with a rippling front.
-    for (const [alpha, lag, speed] of [[.7, 7, 1.7], [1, 0, 2.6]]) {
-      if (shown < .02) break;
-      const amp = (3 + 7 * flow) * r * Math.min(1, shown * 2) * (shown >= FULL - .01 ? 0 : 1);
+    // Two layers of black water, moving in from the left with a slow ripple.
+    for (const [alpha, lag, speed] of [[.7, 7, .7], [1, 0, 1.1]]) {
+      if (shown < .01) break;
+      const amp = (3 + 4 * flow) * r * Math.min(1, shown * 6) * Math.min(1, (1 - shown) * 12);
       x.beginPath(); x.moveTo(0, 0);
-      for (let y = 0; y <= H; y += 3) x.lineTo(level + lag * r * Math.min(1, shown) + amp * Math.sin(y / (13 * r) + k * speed * (2 + 2 * flow) + lag), y);
+      for (let y = 0; y <= H; y += 3) x.lineTo(level + lag * r * Math.min(1, shown * 6) + amp * Math.sin(y / (15 * r) + k * speed * 1.6 + lag), y);
       x.lineTo(0, H); x.closePath(); x.globalAlpha = alpha; x.fillStyle = '#000'; x.fill();
     }
     x.globalAlpha = 1;
-    // Flowing lines inside the water.
     if (level > 20 * r) {
       x.save(); x.beginPath(); x.rect(0, 0, level - 8 * r, H); x.clip();
       x.strokeStyle = 'rgba(255,255,255,.22)'; x.lineWidth = 1.5 * r;
       for (let n = 0; n < 3; n++) {
         x.beginPath();
         for (let px = 0; px <= level; px += 4) {
-          const y = H * (.28 + .23 * n) + Math.sin(px / (26 * r) - k * (2 + 3 * flow) + n * 2) * (4 + 3 * flow) * r;
+          const y = H * (.28 + .23 * n) + Math.sin(px / (30 * r) - k * (.9 + .6 * flow) + n * 2) * 4 * r;
           px ? x.lineTo(px, y) : x.moveTo(px, y);
         }
         x.stroke();
       }
       x.fillStyle = 'rgba(255,255,255,.45)';
       for (let n = 0; n < 7; n++) {
-        const px = ((n * 97 * r + k * (30 + 90 * flow) * r) % (level + 1)), y = H * ((n * 37 % 80) / 100 + .1);
+        const px = (n * 97 * r + k * 16 * r) % (level + 1), y = H * ((n * 37 % 80) / 100 + .1);
         x.beginPath(); x.arc(px, y, (1 + n % 3) * r, 0, 7); x.fill();
       }
       x.restore();
     }
-    // Glass marks: white over water, black over the empty part.
-    for (let i = 1; i < FULL; i++) {
-      const px = W * i / FULL;
-      x.fillStyle = px < level ? 'rgba(255,255,255,.55)' : 'rgba(0,0,0,.3)';
-      x.fillRect(px, H - 12 * r, 1.5 * r, 12 * r);
+    // Quarter marks: white over water, black over the empty part.
+    x.font = `700 ${11 * r}px Manrope, sans-serif`; x.textAlign = 'center';
+    for (const q of [.25, .5, .75]) {
+      const px = W * q;
+      x.fillStyle = px < level ? 'rgba(255,255,255,.7)' : 'rgba(0,0,0,.45)';
+      x.fillRect(px, H - 10 * r, 1.5 * r, 10 * r);
+      x.fillText(part(q), px, H - 15 * r);
     }
     if (!still || held) requestAnimationFrame(draw);
   };
   const stop = () => {
     if (!held) return;
-    const long = performance.now() - held.at > 250;
-    // A tap adds one glass; a hold keeps what was poured, to the nearest half.
-    amount = long ? Math.round(amount * 2) / 2 : Math.min(FULL, held.from + 1);
-    held = null; day().water = amount; save(); label(amount); canvas.setAttribute('aria-label', `${glasses(amount)} of 8`);
-    btn.textContent = amount >= FULL ? 'Full for today' : 'Hold to pour';
+    const ms = performance.now() - held;
+    held = null;
+    // A tap is one glass; a hold counts to the nearest quarter.
+    const poured = ms > 250 ? Math.max(.25, Math.round(amount * 4) / 4) : 1;
+    amount = poured;
+    const d = day(); d.water += poured; d.last = poured; save();
+    $('#waterText').textContent = `${glasses(d.water)} today`; $('#waterNum').textContent = d.water; $('#undo').disabled = false;
+    btn.textContent = `Added ${part(poured)} glass`;
+    // Then the glass empties, ready for the next one.
+    drain = setTimeout(() => { amount = 0; btn.textContent = 'Hold to pour'; if (still) requestAnimationFrame(draw); }, ms > 250 ? 1400 : 2000);
     if (still) requestAnimationFrame(draw);
   };
   const start = () => {
-    if (held || amount >= FULL) return;
-    held = { at: performance.now(), from: amount }; btn.textContent = 'Pouring…';
+    if (held) return;
+    clearTimeout(drain); amount = shown = 0; held = performance.now(); btn.textContent = 'Pouring…';
     if (still) requestAnimationFrame(draw);
   };
   btn.addEventListener('pointerdown', e => { if (e.button) return; btn.setPointerCapture(e.pointerId); start(); });
@@ -221,6 +230,32 @@ function waterTank(canvas) {
   // Keyboard: Enter or Space adds one glass.
   btn.addEventListener('click', e => { if (e.detail === 0) { start(); stop(); } });
   requestAnimationFrame(draw);
+}
+
+/* ---------- calendar ---------- */
+let calMonth = 0, calDay = null;
+function calendarCard() {
+  const now = new Date(), first = new Date(now.getFullYear(), now.getMonth() + calMonth, 1);
+  const count = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate(), lead = (first.getDay() + 6) % 7;
+  const today = dkey(), picked = calDay || (calMonth ? dkey(first) : today);
+  const bar = v => `<i><b style="width:${Math.min(1, v) * 100}%"></b></i>`;
+  let cells = '<span></span>'.repeat(lead);
+  for (let n = 1; n <= count; n++) {
+    const k = dkey(new Date(first.getFullYear(), first.getMonth(), n)), d = peek(k);
+    cells += `<button data-a="calday" data-v="${k}" class="${k === today ? 'today' : ''}" aria-pressed="${k === picked}" ${k > today ? 'disabled' : ''} aria-label="${n}">${n}${bar(d.water / 8)}${bar(d.workouts.some(w => w.complete) ? 1 : 0)}${bar(Object.values(d.meals).filter(Boolean).length / 5)}</button>`;
+  }
+  const d = peek(picked), meals = MEALS.filter(m => d.meals[m[0]]).map(m => m[1]), done = d.workouts.filter(w => w.complete);
+  const moves = done.flatMap(w => Object.entries(w.reps).map(([id, v]) => `${EX[id].name} ${v}${id === 'plank' ? ' s' : ''}`));
+  const [y, m, dd] = picked.split('-').map(Number);
+  return `<section class="card"><div class="row"><button class="chip" data-a="month" data-v="-1" aria-label="Previous month">‹</button><h2>${first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h2><button class="chip" data-a="month" data-v="1" aria-label="Next month" ${calMonth ? '' : 'disabled'}>›</button></div>
+    <div class="cal">${DAYS.map(n => `<small class="muted">${n[0]}</small>`).join('')}${cells}</div>
+    <small class="muted">Lines in each day, top to bottom: water, workout, food.</small>
+    <div class="field"><b>${new Date(y, m - 1, dd).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</b></div>
+    <div class="field"><span>Water</span><span class="num">${glasses(d.water)}</span></div>
+    <div class="field"><span>Workout</span><span class="num">${done.length ? 'Done' : '–'}</span></div>
+    ${moves.length ? `<small class="muted">${moves.join(' · ')}</small>` : ''}
+    <div class="field"><span>Food</span><span class="num">${meals.length} of 5 meals</span></div>
+    ${meals.length ? `<small class="muted">${meals.join(' · ')}</small>` : ''}</section>`;
 }
 
 /* ---------- demo figure ---------- */
@@ -433,7 +468,9 @@ function calendar() {
 /* ---------- actions ---------- */
 const ACT = {
   tab: v => { tab = v; render(); scrollTo(0, 0); },
-  unwater: () => { const d = day(); d.water = Math.max(0, d.water - 1); save(); render(); },
+  unwater: () => { const d = day(); d.water = Math.max(0, d.water - (d.last || 0)); d.last = 0; save(); render(); },
+  month: v => { calMonth = Math.min(0, calMonth + +v); calDay = null; render(); },
+  calday: v => { calDay = v; render(); },
   sleep: v => { const d = day(); d.sleep = Math.max(0, Math.min(14, (d.sleep || (v > 0 ? 7.5 : 8.5)) + +v)); save(); render(); },
   meal: v => { const d = day(); d.meals[v] = !d.meals[v]; save(); render(); },
   diet: v => { S.nonveg = v === '1'; save(); render(); },

@@ -75,7 +75,7 @@ const VIEWS = {
       <div class="row"><button class="btn pour" id="pour">Hold to pour</button><button class="btn ghost" data-a="unwater">−1</button></div>
       <small class="muted">Tap once for 1 glass. Hold to pour more.</small></section>
     <section class="card"><div class="row"><h2>Sleep last night</h2><small class="muted">Aim for 8 to 10 hours</small></div>
-      <div class="step" style="justify-content:center"><button data-a="sleep" data-v="-0.5" aria-label="Less sleep">−</button><span class="num">${d.sleep || '–'}</span><button data-a="sleep" data-v="0.5" aria-label="More sleep">+</button></div></section>`;
+      <div class="step" style="justify-content:center"><button data-a="sleep" data-v="-0.5" aria-label="Less sleep">−</button><span class="num">${d.sleep || '–'}</span><button data-a="sleep" data-v="0.5" aria-label="More sleep">+</button></div><button class="btn" data-a="sleepmode">Sleep Mode</button></section>`;
   },
   train() {
     return `<h1>Train</h1>

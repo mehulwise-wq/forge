@@ -62,3 +62,18 @@ input[type=time],input[type=text]{background:var(--soft);border:1px solid var(--
 .center{text-align:center}
 .toast{position:fixed;left:16px;right:16px;top:calc(env(safe-area-inset-top) + 12px);max-width:520px;margin:auto;background:var(--ink);color:var(--inv);padding:14px 18px;border-radius:14px;z-index:9;font-weight:700}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.night{background:#000;color:#a9aaae;z-index:8}
+.night>div{gap:18px}
+.night h1{color:#e9e9e5}
+.night ul{padding-left:20px}
+.night .chip{border-color:#34353a;color:#d5d5d1;background:none;text-align:center;cursor:pointer}
+.night .btn{background:#e9e9e5;color:#000;border-color:#e9e9e5}
+.night input[type=time]{background:#111;color:#e9e9e5;border-color:#34353a;font-size:40px;text-align:center;padding:14px;color-scheme:dark}
+.night-mid{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;text-align:center}
+.night-clock{font:300 72px/1.1 Sora,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#77787d}
+.ringing .night-clock{color:#e9e9e5}
+.slide{position:relative;margin-bottom:24px}
+.slide span{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;font-weight:700;padding-left:40px}
+.slide input{-webkit-appearance:none;appearance:none;width:100%;height:68px;border-radius:999px;background:#17181b;padding:0 6px;display:block}
+.slide input::-webkit-slider-thumb{-webkit-appearance:none;width:56px;height:56px;border-radius:50%;background:#e9e9e5}
+.slide input::-moz-range-thumb{width:56px;height:56px;border:0;border-radius:50%;background:#e9e9e5}

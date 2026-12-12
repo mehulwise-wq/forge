@@ -293,8 +293,8 @@ async function notify(title, body) {
   if (!S.notify || window.Notification?.permission !== 'granted') return;
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
-    if (reg) await reg.showNotification(title, { body, icon: 'icon-192.png', tag: title });
-    else new Notification(title, { body, icon: 'icon-192.png' });
+    if (reg) await reg.showNotification(title, { body, icon: 'icon-f-192.png', tag: title });
+    else new Notification(title, { body, icon: 'icon-f-192.png' });
   } catch (e) { console.warn(e); }
 }
 function due() {
